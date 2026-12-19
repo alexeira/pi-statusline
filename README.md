@@ -22,6 +22,8 @@ Restart Pi. No configuration needed.
 
 ## Icons
 
+![Brand icons](docs/icons.png)
+
 The icon comes from your model's provider. Terminals that draw PNGs (Ghostty, Kitty, WezTerm, iTerm2) show the logo; the rest (Windows Terminal, tmux) show the glyph.
 
 | Provider (id in `/model`) | Glyph |
