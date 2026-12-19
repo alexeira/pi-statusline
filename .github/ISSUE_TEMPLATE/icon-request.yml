@@ -1,0 +1,38 @@
+name: Icon request
+description: Ask for a provider or brand logo that is missing
+labels: [icons]
+body:
+  - type: input
+    id: provider
+    attributes:
+      label: Provider id
+      description: The id that appears in /model (provider/model)
+      placeholder: openrouter
+    validations:
+      required: true
+  - type: input
+    id: brand
+    attributes:
+      label: Brand or product
+      placeholder: OpenRouter
+    validations:
+      required: true
+  - type: input
+    id: logo
+    attributes:
+      label: Logo link
+      description: A link on svgl.app or the brand's official page
+      placeholder: https://svgl.app/library/openrouter_dark.svg
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Example model id
+      description: Optional, helps the brand match by model when the provider id differs
+      placeholder: anthropic/claude-opus-5-5
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Colors, glyph in plain text, or anything else that helps
