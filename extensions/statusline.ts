@@ -9,8 +9,9 @@ import { brandStyle, paint, type Style } from "../lib/brand.ts"
 import type { CodexUsage } from "../lib/codex-usage.ts"
 import { type Config, configPath, loadConfig, resolveLogo } from "../lib/config.ts"
 import type { GoUsage } from "../lib/opencode-usage.ts"
+import type { VercelUsage } from "../lib/vercel-usage.ts"
 import { tokensPerSecond } from "../lib/speed.ts"
-import { fetchAgyUsage, fetchCodexUsage, fetchGoUsage } from "../lib/usage.ts"
+import { fetchAgyUsage, fetchCodexUsage, fetchGoUsage, fetchVercelUsage } from "../lib/usage.ts"
 
 type Limits = { fiveHour?: number; sevenDay?: number }
 type ProviderAuth = { auth: { apiKey?: string } }
@@ -20,6 +21,7 @@ const LOGOS_DIR = fileURLToPath(new URL("../assets/logos/", import.meta.url))
 const AGY_REFRESH_MS = 60_000
 const GO_REFRESH_MS = 30_000
 const CODEX_REFRESH_MS = 15_000
+const VERCEL_REFRESH_MS = 60_000
 const USAGE_TICK_MS = 15_000
 
 const fmtTokens = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : `${n}`)
@@ -67,6 +69,8 @@ export default function (pi: ExtensionAPI) {
 	let goFetchedAt = 0
 	let codexUsage: CodexUsage | undefined
 	let codexFetchedAt = 0
+	let vercelUsage: VercelUsage | undefined
+	let vercelFetchedAt = 0
 	let providerAuth: ((id: string) => Promise<ProviderAuth | undefined>) | undefined
 	let provider = ""
 	let usageTimer: ReturnType<typeof setInterval> | undefined
@@ -78,6 +82,7 @@ export default function (pi: ExtensionAPI) {
 	const isAgy = (name: string) => config.usage.includes("agy") && (name === "agy" || name.startsWith("agy-"))
 	const isGo = (name: string) => config.usage.includes("opencode-go") && name === "opencode-go"
 	const isOpenAI = (name: string) => config.usage.includes("openai-codex") && (name === "openai" || name === "openai-codex")
+	const isVercel = (name: string) => config.usage.includes("vercel") && name === "vercel"
 
 	const refresh = () => requestRender?.()
 
@@ -87,6 +92,7 @@ export default function (pi: ExtensionAPI) {
 		if (isAgy(provider)) refreshAgy()
 		if (isGo(provider)) refreshGo()
 		if (isOpenAI(provider)) refreshCodex()
+		if (isVercel(provider)) refreshVercel()
 	}
 
 	const refreshAgy = (force = false) => {
@@ -121,12 +127,25 @@ export default function (pi: ExtensionAPI) {
 		})()
 	}
 
+	const refreshVercel = (force = false) => {
+		if (!force && Date.now() - vercelFetchedAt < VERCEL_REFRESH_MS) return
+		vercelFetchedAt = Date.now()
+		void (async () => {
+			const token = await providerAuth?.("vercel").then((resolved) => resolved?.auth.apiKey).catch(() => undefined)
+			const parsed = await fetchVercelUsage(token)
+			if (!parsed || same(parsed, vercelUsage)) return
+			vercelUsage = parsed
+			refresh()
+		})()
+	}
+
 	pi.on("session_start", (_event, ctx) => {
 		config = loadConfig()
 		configFile = configPath()
 		agyFetchedAt = 0
 		goFetchedAt = 0
 		codexFetchedAt = 0
+		vercelFetchedAt = 0
 		firstTokenAt = undefined
 		lastDeltaAt = undefined
 		lastTokensPerSecond = undefined
@@ -138,6 +157,7 @@ export default function (pi: ExtensionAPI) {
 		if (isAgy(provider)) refreshAgy(true)
 		if (isGo(provider)) refreshGo(true)
 		if (isOpenAI(provider)) refreshCodex(true)
+		if (isVercel(provider)) refreshVercel(true)
 		ctx.ui.setFooter((tui, theme, footerData) => {
 			requestRender = () => tui.requestRender()
 			const unsubscribe = footerData.onBranchChange(() => tui.requestRender())
@@ -200,6 +220,25 @@ export default function (pi: ExtensionAPI) {
 					const window = (label: string, pct: number | undefined) =>
 						pct === undefined ? "" : `${label} ${theme.fg(tone(pct), `${pct}%`)}`
 					const text = [window("5h", codexUsage.fiveHour), window("wk", codexUsage.weekly)].filter(Boolean)
+					if (text.length) out.push(text.join(" "))
+				}
+
+				if (isVercel(provider) && vercelUsage) {
+					const text: string[] = []
+					if (vercelUsage.remaining !== undefined) {
+						const allowance = vercelUsage.window ? vercelUsage.window.limit * 5 : undefined
+						const label = `pass $${vercelUsage.remaining.toFixed(2)}`
+						if (allowance) {
+							const used = Math.max(0, Math.min(100, Math.round((1 - vercelUsage.remaining / allowance) * 100)))
+							text.push(theme.fg(tone(used), label))
+						} else {
+							text.push(theme.fg("muted", label))
+						}
+					}
+					if (vercelUsage.window) {
+						const pct = Math.max(0, Math.min(100, Math.round((vercelUsage.window.used / vercelUsage.window.limit) * 100)))
+						text.push(`5h ${theme.fg(tone(pct), `${pct}%`)}`)
+					}
 					if (text.length) out.push(text.join(" "))
 				}
 
@@ -301,6 +340,7 @@ export default function (pi: ExtensionAPI) {
 		if (isAgy(provider)) refreshAgy(true)
 		if (isGo(provider)) refreshGo(true)
 		if (isOpenAI(provider)) refreshCodex(true)
+		if (isVercel(provider)) refreshVercel(true)
 		refresh()
 	})
 

@@ -87,7 +87,7 @@ Every key is optional.
 | `glyphs.cache` | Nerd Font `` | Text or glyph before the cache hit rate |
 | `glyphs.speed` | Nerd Font `󰓅` | Text or glyph before the tok/s |
 | `brands.<id>`  | —         | `glyph`, `color`, `logo` for a provider |
-| `usage`        | `[]`      | Quota meters to query: `"agy"`, `"opencode-go"`, `"openai-codex"` |
+| `usage`        | `[]`      | Quota meters to query: `"agy"`, `"opencode-go"`, `"openai-codex"`, `"vercel"` |
 
 No Nerd Font? Plain text for cache and speed:
 
@@ -98,6 +98,8 @@ No Nerd Font? Plain text for cache and speed:
 ```
 
 Quota meters only work when you are signed in to those providers. Anthropic 5h/7d limits show up on their own when your provider sends the rate-limit headers.
+
+`"vercel"` reads your Token Pass credit from `GET /v1/credits` with the same key the `vercel` provider uses: `pass $12.34` is what is left of the monthly pass (colored by how much of the monthly allowance is used) and `5h 31%` is the fixed 5-hour window on Token Pass. Token Pass Plus has no window, so only the remaining credit shows.
 
 ## Add a brand
 

@@ -13,15 +13,18 @@ const footerData = {
 }
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-function mount() {
+function mount(options: { provider?: string; apiKey?: string } = {}) {
 	const handlers = new Map<string, ((...args: any[]) => unknown)[]>()
 	let footer: Footer | undefined
 	let renders = 0
 	const tui = { requestRender: () => renders++ }
+	const provider = options.provider ?? "acme"
 	const ctx = {
-		model: { provider: "acme", id: "big-pickle", name: "Big Pickle" },
+		model: { provider, id: "big-pickle", name: "Big Pickle" },
 		thinkingLevel: "high",
-		modelRegistry: { getProviderAuth: async () => undefined },
+		modelRegistry: {
+			getProviderAuth: async () => (options.apiKey ? { auth: { apiKey: options.apiKey } } : undefined),
+		},
 		getContextUsage: () => ({ percent: 41, tokens: 82_000, contextWindow: 200_000 }),
 		sessionManager: { getBranch: () => branch },
 		cwd: "/work/dotfiles",
@@ -145,4 +148,34 @@ test("the same response headers do not request another render", () => {
 	app.emit("after_provider_response", { headers })
 	assert.equal(app.renders(), renders)
 	app.stop()
+})
+
+test("vercel token pass credit shows and stays when the next refresh fails", async () => {
+	const config = "/tmp/pi-statusline-vercel-config.json"
+	writeFileSync(config, JSON.stringify({ usage: ["vercel"] }))
+	process.env.PI_STATUSLINE_CONFIG = config
+	const originalFetch = globalThis.fetch
+	let calls = 0
+	globalThis.fetch = (async () => {
+		calls++
+		if (calls === 1) {
+			return new Response(
+				JSON.stringify({ token_pass: { remaining: "80", window: { limit: "20", used: "5" } } }),
+			)
+		}
+		return new Response("nope", { status: 500 })
+	}) as any
+	const app = mount({ provider: "vercel", apiKey: "key" })
+	app.start()
+	await sleep(10)
+	const line = app.render()
+	assert.match(line, /pass \$80\.00/)
+	assert.match(line, /5h 25%/)
+	app.emit("model_select", { model: app.ctx.model })
+	await sleep(10)
+	assert.equal(app.render(), line)
+	app.stop()
+	globalThis.fetch = originalFetch
+	delete process.env.PI_STATUSLINE_CONFIG
+	unlinkSync(config)
 })
