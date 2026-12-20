@@ -29,3 +29,24 @@ test("vercel usage rejects junk and team without token pass", () => {
 		window: undefined,
 	})
 })
+
+test("the live credits payload parses to dollars and a 5-hour percent", () => {
+	const raw = JSON.stringify({
+		balance: "5",
+		token_pass: {
+			granted: "5",
+			remaining: "4.6130749954",
+			resets_at: "2027-01-18T08:00:00.000Z",
+			window: {
+				limit: "1",
+				resets_at: "2026-12-20T17:00:11.163Z",
+				started_at: "2026-12-20T12:00:11.163Z",
+				used: "0.081452442",
+			},
+		},
+		total_used: "0.3869250046",
+	})
+	const usage = parseVercelUsage(raw)
+	assert.deepEqual(usage, { remaining: 4.6130749954, window: { limit: 1, used: 0.081452442 } })
+	assert.equal(usage?.window?.limit ? Math.round((usage.window.used / usage.window.limit) * 100) : undefined, 8)
+})
