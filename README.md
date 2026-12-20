@@ -12,7 +12,7 @@ The screenshot uses the Vesper theme, Paper Mono and a Nerd Font for the glyphs;
 pi install npm:@alexeira/pi-statusline
 ```
 
-Not on npm yet? Install it straight from GitHub:
+Or straight from GitHub:
 
 ```bash
 pi install git:github.com/alexeira/pi-statusline
