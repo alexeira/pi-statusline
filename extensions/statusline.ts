@@ -60,7 +60,7 @@ export default function (pi: ExtensionAPI) {
 	let config: Config = loadConfig()
 	let configFile = configPath()
 	let requestRender: (() => void) | undefined
-	let limits: Limits = {}
+	let limitsByProvider: Record<string, Limits> = {}
 	let agyUsage: AgyUsage | undefined
 	let agyFetchedAt = 0
 	let goUsage: GoUsage | undefined
@@ -73,12 +73,15 @@ export default function (pi: ExtensionAPI) {
 	let firstTokenAt: number | undefined
 	let lastDeltaAt: number | undefined
 	let lastTokensPerSecond: number | undefined
+	let lastHitRate: number | undefined
 
 	const isAgy = (name: string) => config.usage.includes("agy") && (name === "agy" || name.startsWith("agy-"))
 	const isGo = (name: string) => config.usage.includes("opencode-go") && name === "opencode-go"
 	const isOpenAI = (name: string) => config.usage.includes("openai-codex") && (name === "openai" || name === "openai-codex")
 
 	const refresh = () => requestRender?.()
+
+	const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 	const refreshUsage = () => {
 		if (isAgy(provider)) refreshAgy()
@@ -90,7 +93,7 @@ export default function (pi: ExtensionAPI) {
 		if (!force && Date.now() - agyFetchedAt < AGY_REFRESH_MS) return
 		agyFetchedAt = Date.now()
 		void fetchAgyUsage().then((parsed) => {
-			if (!parsed) return
+			if (!parsed || same(parsed, agyUsage)) return
 			agyUsage = parsed
 			refresh()
 		})
@@ -100,7 +103,7 @@ export default function (pi: ExtensionAPI) {
 		if (!force && Date.now() - goFetchedAt < GO_REFRESH_MS) return
 		goFetchedAt = Date.now()
 		void fetchGoUsage().then((parsed) => {
-			if (!parsed) return
+			if (!parsed || same(parsed, goUsage)) return
 			goUsage = parsed
 			refresh()
 		})
@@ -112,7 +115,7 @@ export default function (pi: ExtensionAPI) {
 		void (async () => {
 			const token = await providerAuth?.("openai-codex").then((resolved) => resolved?.auth.apiKey).catch(() => undefined)
 			const parsed = await fetchCodexUsage(token)
-			if (!parsed) return
+			if (!parsed || same(parsed, codexUsage)) return
 			codexUsage = parsed
 			refresh()
 		})()
@@ -121,23 +124,17 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", (_event, ctx) => {
 		config = loadConfig()
 		configFile = configPath()
-		limits = {}
-		agyUsage = undefined
 		agyFetchedAt = 0
-		goUsage = undefined
 		goFetchedAt = 0
-		codexUsage = undefined
 		codexFetchedAt = 0
 		firstTokenAt = undefined
 		lastDeltaAt = undefined
 		lastTokensPerSecond = undefined
+		lastHitRate = undefined
 		providerAuth = (id) => ctx.modelRegistry.getProviderAuth(id)
 		provider = ctx.model?.provider ?? ""
 		if (usageTimer) clearInterval(usageTimer)
-		usageTimer = setInterval(() => {
-			refreshUsage()
-			refresh()
-		}, USAGE_TICK_MS)
+		usageTimer = setInterval(refreshUsage, USAGE_TICK_MS)
 		if (isAgy(provider)) refreshAgy(true)
 		if (isGo(provider)) refreshGo(true)
 		if (isOpenAI(provider)) refreshCodex(true)
@@ -177,7 +174,8 @@ export default function (pi: ExtensionAPI) {
 			const parts = (): string[] => {
 				const out: string[] = [modelSegment()]
 
-				if (limits.fiveHour !== undefined && limits.sevenDay !== undefined) {
+				const limits = limitsByProvider[provider]
+				if (limits?.fiveHour !== undefined && limits.sevenDay !== undefined) {
 					const five = theme.fg(tone(limits.fiveHour), `5h ${limits.fiveHour}%`)
 					const seven = theme.fg(tone(limits.sevenDay), `7d ${limits.sevenDay}%`)
 					out.push(`${five} ~ ${seven}`)
@@ -219,8 +217,9 @@ export default function (pi: ExtensionAPI) {
 				const entries = ctx.sessionManager.getBranch()
 				const turn = entries.findLast((entry) => entry.type === "message" && entry.message.role === "assistant")
 				const turnUsage = turn?.type === "message" && turn.message.role === "assistant" ? turn.message.usage : undefined
-				const hitRate = turnUsage && turnUsage.cacheRead + turnUsage.cacheWrite > 0 ? cacheHitRate(turnUsage) : undefined
-				if (hitRate !== undefined) out.push(theme.fg("muted", `${prefix(config.glyphs.cache)}${hitRate}%`))
+				const measuredHitRate = turnUsage && turnUsage.cacheRead + turnUsage.cacheWrite > 0 ? cacheHitRate(turnUsage) : undefined
+				if (measuredHitRate !== undefined) lastHitRate = measuredHitRate
+				if (lastHitRate !== undefined) out.push(theme.fg("muted", `${prefix(config.glyphs.cache)}${lastHitRate}%`))
 				if (lastTokensPerSecond !== undefined) {
 					out.push(theme.fg("muted", `${prefix(config.glyphs.speed)}${Math.round(lastTokensPerSecond)} tok/s`))
 				}
@@ -253,8 +252,6 @@ export default function (pi: ExtensionAPI) {
 		if (event.message.role !== "assistant") return
 		firstTokenAt = undefined
 		lastDeltaAt = undefined
-		lastTokensPerSecond = undefined
-		refresh()
 	})
 
 	pi.on("message_update", (event) => {
@@ -268,10 +265,11 @@ export default function (pi: ExtensionAPI) {
 	pi.on("message_end", (event) => {
 		if (event.message.role !== "assistant") return
 		const stop = event.message.stopReason
-		lastTokensPerSecond =
+		const measured =
 			stop === "aborted" || stop === "error"
 				? undefined
 				: tokensPerSecond(event.message.usage.output, firstTokenAt, lastDeltaAt)
+		if (measured !== undefined) lastTokensPerSecond = measured
 		firstTokenAt = undefined
 		lastDeltaAt = undefined
 		refresh()
@@ -288,17 +286,18 @@ export default function (pi: ExtensionAPI) {
 		const fiveHour = read("anthropic-ratelimit-unified-5h-utilization")
 		const sevenDay = read("anthropic-ratelimit-unified-7d-utilization")
 		if (fiveHour === undefined && sevenDay === undefined) return
-		limits = { fiveHour: fiveHour ?? limits.fiveHour, sevenDay: sevenDay ?? limits.sevenDay }
+		const previous = limitsByProvider[provider] ?? {}
+		const next = { fiveHour: fiveHour ?? previous.fiveHour, sevenDay: sevenDay ?? previous.sevenDay }
+		if (same(next, previous)) return
+		limitsByProvider[provider] = next
 		refresh()
 		refreshUsage()
 	})
 
 	pi.on("model_select", (event) => {
 		provider = event.model.provider
-		limits = {}
 		firstTokenAt = undefined
 		lastDeltaAt = undefined
-		lastTokensPerSecond = undefined
 		if (isAgy(provider)) refreshAgy(true)
 		if (isGo(provider)) refreshGo(true)
 		if (isOpenAI(provider)) refreshCodex(true)
