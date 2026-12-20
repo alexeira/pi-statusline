@@ -225,20 +225,16 @@ export default function (pi: ExtensionAPI) {
 
 				if (isVercel(provider) && vercelUsage) {
 					const text: string[] = []
-					if (vercelUsage.remaining !== undefined) {
-						const allowance = vercelUsage.window ? vercelUsage.window.limit * 5 : undefined
-						const label = `pass $${vercelUsage.remaining.toFixed(2)}`
-						if (allowance) {
-							const used = Math.max(0, Math.min(100, Math.round((1 - vercelUsage.remaining / allowance) * 100)))
-							text.push(theme.fg(tone(used), label))
-						} else {
-							text.push(theme.fg("muted", label))
-						}
-					}
 					if (vercelUsage.window) {
 						const pct = Math.max(0, Math.min(100, Math.round((vercelUsage.window.used / vercelUsage.window.limit) * 100)))
 						text.push(`5h ${theme.fg(tone(pct), `${pct}%`)}`)
 					}
+					const allowance = vercelUsage.granted ?? (vercelUsage.window ? vercelUsage.window.limit * 5 : undefined)
+					const monthly =
+						allowance && vercelUsage.remaining !== undefined
+							? Math.max(0, Math.min(100, Math.round((1 - vercelUsage.remaining / allowance) * 100)))
+							: undefined
+					if (monthly !== undefined) text.push(`mo ${theme.fg(tone(monthly), `${monthly}%`)}`)
 					if (text.length) out.push(text.join(" "))
 				}
 

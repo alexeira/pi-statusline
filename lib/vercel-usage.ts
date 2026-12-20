@@ -1,4 +1,5 @@
 export type VercelUsage = {
+	granted?: number
 	remaining?: number
 	window?: { limit: number; used: number }
 }
@@ -21,11 +22,13 @@ export function parseVercelUsage(raw: string): VercelUsage | undefined {
 	}
 	const pass = data?.token_pass
 	if (!pass || typeof pass !== "object") return undefined
+	const granted = toNumber(pass.granted)
 	const remaining = toNumber(pass.remaining)
 	const limit = toNumber(pass.window?.limit)
 	const used = toNumber(pass.window?.used)
 	if (remaining === undefined && limit === undefined) return undefined
 	return {
+		granted,
 		remaining,
 		window: limit !== undefined && used !== undefined && limit > 0 ? { limit, used } : undefined,
 	}

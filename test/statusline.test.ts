@@ -160,7 +160,7 @@ test("vercel token pass credit shows and stays when the next refresh fails", asy
 		calls++
 		if (calls === 1) {
 			return new Response(
-				JSON.stringify({ token_pass: { remaining: "80", window: { limit: "20", used: "5" } } }),
+				JSON.stringify({ token_pass: { granted: "100", remaining: "80", window: { limit: "20", used: "5" } } }),
 			)
 		}
 		return new Response("nope", { status: 500 })
@@ -169,8 +169,8 @@ test("vercel token pass credit shows and stays when the next refresh fails", asy
 	app.start()
 	await sleep(10)
 	const line = app.render()
-	assert.match(line, /pass \$80\.00/)
-	assert.match(line, /5h 25%/)
+	assert.match(line, /5h 25% mo 20%/)
+	assert.doesNotMatch(line, /pass \$/)
 	app.emit("model_select", { model: app.ctx.model })
 	await sleep(10)
 	assert.equal(app.render(), line)
