@@ -74,8 +74,6 @@ export default function (pi: ExtensionAPI) {
 	let providerAuth: ((id: string) => Promise<ProviderAuth | undefined>) | undefined
 	let provider = ""
 	let usageTimer: ReturnType<typeof setInterval> | undefined
-	let firstTokenAt: number | undefined
-	let lastDeltaAt: number | undefined
 	let lastTokensPerSecond: number | undefined
 	let lastHitRate: number | undefined
 
@@ -146,8 +144,6 @@ export default function (pi: ExtensionAPI) {
 		goFetchedAt = 0
 		codexFetchedAt = 0
 		vercelFetchedAt = 0
-		firstTokenAt = undefined
-		lastDeltaAt = undefined
 		lastTokensPerSecond = undefined
 		lastHitRate = undefined
 		providerAuth = (id) => ctx.modelRegistry.getProviderAuth(id)
@@ -283,30 +279,14 @@ export default function (pi: ExtensionAPI) {
 		})
 	})
 
-	pi.on("message_start", (event) => {
-		if (event.message.role !== "assistant") return
-		firstTokenAt = undefined
-		lastDeltaAt = undefined
-	})
-
-	pi.on("message_update", (event) => {
-		if (event.message.role !== "assistant") return
-		if (!event.assistantMessageEvent.type.endsWith("_delta")) return
-		const now = Date.now()
-		firstTokenAt ??= now
-		lastDeltaAt = now
-	})
-
 	pi.on("message_end", (event) => {
 		if (event.message.role !== "assistant") return
 		const stop = event.message.stopReason
 		const measured =
 			stop === "aborted" || stop === "error"
 				? undefined
-				: tokensPerSecond(event.message.usage.output, firstTokenAt, lastDeltaAt)
+				: tokensPerSecond(event.message.usage.output, event.message.durationMs)
 		if (measured !== undefined) lastTokensPerSecond = measured
-		firstTokenAt = undefined
-		lastDeltaAt = undefined
 		refresh()
 	})
 
@@ -331,8 +311,6 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("model_select", (event) => {
 		provider = event.model.provider
-		firstTokenAt = undefined
-		lastDeltaAt = undefined
 		if (isAgy(provider)) refreshAgy(true)
 		if (isGo(provider)) refreshGo(true)
 		if (isOpenAI(provider)) refreshCodex(true)

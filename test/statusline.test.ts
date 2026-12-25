@@ -86,19 +86,30 @@ const usage = { input: 100, cacheRead: 900, cacheWrite: 0, output: 500 }
 const assistant = (id: string) => ({ type: "message", id, message: { role: "assistant", stopReason: "stop", usage } })
 const delta = { message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta" } }
 
-async function measureTurn(app: ReturnType<typeof mount>) {
+function measureTurn(app: ReturnType<typeof mount>) {
 	app.emit("message_start", { message: { role: "assistant" } })
-	app.emit("message_update", delta)
-	await sleep(30)
-	app.emit("message_update", delta)
-	app.emit("message_end", { message: assistant("m1").message })
+	app.emit("message_end", { message: { ...assistant("m1").message, durationMs: 5_000 } })
 }
 
-test("speed and cache rate stay on screen when the next message starts", async () => {
+test("a reply that streams in one burst is timed by the whole request", async () => {
+	const app = mount()
+	app.start()
+	app.emit("message_start", { message: { role: "assistant" } })
+	app.emit("message_update", delta)
+	await sleep(9)
+	app.emit("message_update", delta)
+	app.emit("message_end", {
+		message: { role: "assistant", stopReason: "stop", usage: { ...usage, output: 811 }, durationMs: 8_110 },
+	})
+	assert.match(app.render(), / 100 tok\/s/)
+	app.stop()
+})
+
+test("speed and cache rate stay on screen when the next message starts", () => {
 	const app = mount()
 	app.start()
 	app.setBranch([assistant("m1")])
-	await measureTurn(app)
+	measureTurn(app)
 	const before = app.render()
 	assert.match(before, /tok\/s/)
 	assert.match(before, /90%/)
@@ -109,10 +120,10 @@ test("speed and cache rate stay on screen when the next message starts", async (
 	app.stop()
 })
 
-test("an aborted turn keeps the last measured speed", async () => {
+test("an aborted turn keeps the last measured speed", () => {
 	const app = mount()
 	app.start()
-	await measureTurn(app)
+	measureTurn(app)
 	const before = app.render()
 	app.emit("message_start", { message: { role: "assistant" } })
 	app.emit("message_end", { message: { role: "assistant", stopReason: "aborted", usage: { ...usage, output: 0 } } })
