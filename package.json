@@ -1,6 +1,6 @@
 {
   "name": "@alexeira/pi-statusline",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Statusline for Pi: model brand icon, context use, cache hit rate, speed, folder and git branch",
   "license": "Apache-2.0",
   "type": "module",
